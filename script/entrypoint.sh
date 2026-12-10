@@ -1,42 +1,34 @@
 #!/bin/bash
+# entrypoint.sh — openIMIS backend (version corrigée)
+# CORRIGÉ : aucune installation (pip) au démarrage. Le code exécuté est celui de l'image, figé au build.
 set -e
 
-cd /openimis-be/
-
+cd /openimis-be/openIMIS/
 export DJANGO_SETTINGS_MODULE="${DJANGO_SETTINGS_MODULE:-openIMIS.settings}"
 
 echo "=== Modules embarqués dans l'image (build) ==="
 cat /openimis-be/MODULES.lock 2>/dev/null || echo "MODULES.lock absent : image non conforme"
 
-#while :; do sleep 10; done
-
 show_help() {
   echo """
   Commands
   ---------------------------------------------------------------
-
   start            : start django
   worker           : start Celery worker
-  start_asgi       : use daphne -b ASGI_IP:WSGI_PORT -p SERVER_PORT  ASGI_APPLICATION
-  start_wsgi       : use gunicorn -b WSGI_IP:WSGI_PORT -w WSGI_WORKERS WSGI_APPLICATION
+  start_asgi       : daphne
+  start_wsgi       : gunicorn
   manage           : run django manage.py
-  eval             : eval shell command
   bash             : run bash
   """
 }
 
-init(){
+init() {
   if [ "${DJANGO_MIGRATE,,}" == "true" ] || [ -z "$SCHEDULER_AUTOSTART" ]; then
-        echo "Migrating..."
-        python manage.py migrate
-        export SCHEDULER_AUTOSTART=False
+    echo "Migrating..."
+    python manage.py migrate
+    export SCHEDULER_AUTOSTART=False
   fi
 }
-
-#export PYTHONPATH="/opt/app:$PYTHONPATH"
-if [ -z "$DJANGO_SETTINGS_MODULE" ]; then
-  export DJANGO_SETTINGS_MODULE=openIMIS.settings
-fi
 
 case "$1" in
   "start" )
@@ -47,44 +39,28 @@ case "$1" in
   "start_asgi" )
     init
     echo "Starting Django ASGI..."
-    def_ip='0.0.0.0'
-    def_port='8000'
-    def_app='openIMIS.asgi:application'
-    SERVER_IP="${ASGI_IP:-$def_ip}"
-    SERVER_PORT="${ASGI_PORT:-$def_port}"
-    SERVER_APPLICATION="${ASGI_APPLICATION:-$def_app}"
-
-    daphne -b "$SERVER_IP" -p "$SERVER_PORT" "$SERVER_APPLICATION"
+    daphne -b "${ASGI_IP:-0.0.0.0}" -p "${ASGI_PORT:-8000}" "${ASGI_APPLICATION:-openIMIS.asgi:application}"
   ;;
   "start_wsgi" )
     init
     echo "Starting Django WSGI..."
-    def_ip='0.0.0.0'
-    def_port='8000'
-    def_app='openIMIS.wsgi'
-
-    SERVER_IP="${WSGI_IP:-$def_ip}"
-    SERVER_PORT="${WSGI_PORT:-$def_port}"
-    SERVER_APPLICATION="${WSGI_APPLICATION:-$def_app}"
-    SERVER_WORKERS="${WSGI_WORKERS:-4}"
-    SERVER_TIMEOUT="${WSGI_TIMEOUT:-600}" 
-    gunicorn -b "$SERVER_IP:$SERVER_PORT" -w $SERVER_WORKERS "$SERVER_APPLICATION" --error-logfile /error.log --access-logfile /access.log --timeout $SERVER_TIMEOUT
+    # CORRIGÉ : logs gunicorn sur stdout/stderr → visibles dans docker logs et conservés (preuves)
+    exec gunicorn -b "${WSGI_IP:-0.0.0.0}:${WSGI_PORT:-8000}" -w "${WSGI_WORKERS:-4}" \
+      --timeout "${WSGI_TIMEOUT:-600}" --error-logfile - --access-logfile - \
+      "${WSGI_APPLICATION:-openIMIS.wsgi}"
   ;;
   "worker" )
-    echo "Starting Celery with url ${CELERY_BROKER_URL} ${DB_NAME}..."
-    echo "Settings module: $DJANGO_SETTINGS_MODULE"
-    celery -A openIMIS worker --loglevel=DEBUG
+    echo "Starting Celery (base ${DB_NAME})..."
+    exec celery -A openIMIS worker --loglevel="${CELERY_LOG_LEVEL:-INFO}"
   ;;
   "manage" )
-    ./manage.py "${@:2}"
-  ;;
-  "eval" )
-    eval "${@:2}"
+    exec ./manage.py "${@:2}"
   ;;
   "bash" )
-    bash
+    exec bash
   ;;
   * )
     show_help
   ;;
 esac
+
