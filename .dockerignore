@@ -1,0 +1,9 @@
+.git
+.pwn*
+**/*.bak*
+**/*.orig
+**/__pycache__
+.env
+*.log
+openIMIS/images/insurees
+
