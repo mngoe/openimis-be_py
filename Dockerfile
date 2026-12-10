@@ -33,8 +33,9 @@ RUN pip freeze | grep -i openimis > /openimis-be/MODULES.lock && cat /openimis-b
 # seuls le dossier des photos et le dossier openIMIS (création des fichiers de log) sont accessibles en écriture.
 RUN useradd --uid 1000 --create-home openimis \
  && mkdir -p /openimis-be/openIMIS/images/insurees \
+ && touch /openimis-be/openIMIS/db-queries.log \
  && chown -R openimis:openimis /openimis-be/openIMIS/images \
- && chown openimis:openimis /openimis-be/openIMIS
+ && chown openimis:openimis /openimis-be/openIMIS /openimis-be/openIMIS/*.log
 USER openimis
 
 WORKDIR /openimis-be/openIMIS

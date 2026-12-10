@@ -4,6 +4,6 @@
 **/*.orig
 **/__pycache__
 .env
-*.log
+**/*.log
 openIMIS/images/insurees
 
