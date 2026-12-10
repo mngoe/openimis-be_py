@@ -7,7 +7,7 @@ pip uninstall -r modules-requirements.txt -y
 pip install -r modules-requirements.txt -c requirements.txt
 pip install -r sentry-requirements.txt
 pip install -e /openimis-be-program_py -c requirements.txt
-pip install -e /openimis-be-cs_py -c requirements.txt
+#pip install -e /openimis-be-cs_py -c requirements.txt
 pip install -e /openimis-be-csu_py -c requirements.txt
 pip install -e /openimis-be-report-csu_py -c requirements.txt
 pip install -e /openimis-be-report-cs_py -c requirements.txt
