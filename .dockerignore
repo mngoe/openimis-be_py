@@ -1,0 +1,23 @@
+# Rien de ce qui suit ne doit entrer dans l'image backend
+.git
+.gitignore
+.env
+.env.*
+.pwn*
+**/.pwn*
+**/*.bak*
+**/*.orig
+**/*.log
+**/*.log.*
+**/db-queries.log*
+**/__pycache__
+**/*.pyc
+**/*.sql
+**/*.csv
+**/*.b64
+openIMIS/bankImports
+openIMIS/FamilyImports
+openIMIS/csImports
+openIMIS/media
+openIMIS/images/insurees
+docker-compose*
