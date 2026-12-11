@@ -2,7 +2,7 @@
   "modules": [
     {
       "name": "core",
-      "pip": "git+https://github.com/mngoe/openimis-be-core_py.git@fc2f9e17531827bf047b88bc4a05d4c2325cedd9#egg=openimis-be-core"
+      "pip": "git+https://github.com/mngoe/openimis-be-core_py.git@main-comores#egg=openimis-be-core"
     },
     {
       "name": "individual",
@@ -18,15 +18,15 @@
     },
     {
       "name": "report",
-      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-report_py.git@fcf9c8ffaeab0bcf96c30ff040855a2a34547862#egg=openimis-be-report"
+      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-report_py.git@main-comores#egg=openimis-be-report"
     },
     {
       "name": "location",
-      "pip": "git+https://github.com/ArkeupIDComores/openimis-be-location_py.git@bdffd5b1e20dc5cc5ad3c2a58ed53757dbb5b506#egg=openimis-be-location"
+      "pip": "git+https://github.com/ArkeupIDComores/openimis-be-location_py.git@main-comores#egg=openimis-be-location"
     },
     {
       "name": "medical",
-      "pip": "git+https://github.com/ArkeupIDComores/openimis-be-medical_py.git@872081a7b875312f38c0422fbf4f2d6d7b8e494a#egg=openimis-be-medical"
+      "pip": "git+https://github.com/ArkeupIDComores/openimis-be-medical_py.git@develop-arkeup#egg=openimis-be-medical"
     },
     {
       "name": "medical_pricelist",
@@ -38,11 +38,11 @@
     },
     {
       "name": "insuree",
-      "pip": "git+https://github.com/mngoe/openimis-be-insuree_py.git@f4b60310cf37b594a07c2bdbf8449da1306afd42#egg=openimis-be-insuree"
+      "pip": "git+https://github.com/mngoe/openimis-be-insuree_py.git@main-comores#egg=openimis-be-insuree"
     },
     {
       "name": "policy",
-      "pip": "git+https://github.com/mngoe/openimis-be-policy_py.git@fb7902ff1c80773411757140d5e5904369444135#egg=openimis-be-policy"
+      "pip": "git+https://github.com/mngoe/openimis-be-policy_py.git@main-comores#egg=openimis-be-policy"
     },
     {
       "name": "contribution",
@@ -58,7 +58,7 @@
     },
     {
       "name": "claim",
-      "pip": "git+https://github.com/mngoe/openimis-be-claim_py.git@b212742730016304c4fbb98eccdc683c0deec91e#egg=openimis-be-claim"
+      "pip": "git+https://github.com/mngoe/openimis-be-claim_py.git@main-comores#egg=openimis-be-claim"
     },
     {
       "name": "claim_batch",
@@ -66,11 +66,11 @@
     },
     {
       "name": "tools",
-      "pip": "git+https://github.com/mngoe/openimis-be-tools_py.git@d9fbe706b77112ef12c960f8b6ded2be7244f999#egg=openimis-be-tools"
+      "pip": "git+https://github.com/mngoe/openimis-be-tools_py.git@main-comores#egg=openimis-be-tools"
     },
     {
       "name": "api_fhir_r4",
-      "pip": "git+https://github.com/mngoe/openimis-be-api_fhir_r4_py.git@567da75c4784f715beb9afbccbb960b67773e011#egg=openimis-be-api_fhir_r4"
+      "pip": "git+https://github.com/mngoe/openimis-be-api_fhir_r4_py.git@main-comores#egg=openimis-be-api_fhir_r4"
     },
     {
       "name": "calculation",
@@ -78,7 +78,7 @@
     },
     {
       "name": "contribution_plan",
-      "pip": "git+https://github.com/Iandraina-etech/openimis-be-contribution_plan_py.git@5ff58a6c2ef339aeedd23ca316e03df25a567868#egg=openimis-be-contribution-plan"
+      "pip": "git+https://github.com/Iandraina-etech/openimis-be-contribution_plan_py.git@main-comores#egg=openimis-be-contribution-plan"
     },
     {
       "name": "policyholder",
@@ -90,7 +90,7 @@
     },
     {
       "name": "invoice",
-      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-invoice_py.git@a434bdf121177be3b09cb54d10af40cf71ed5fcc#egg=openimis-be-invoice"
+      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-invoice_py.git@main-comores#egg=openimis-be-invoice"
     },
     {
       "name": "calcrule_contribution_legacy",
@@ -122,7 +122,7 @@
     },
     {
       "name": "im_export",
-      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-im_export_py.git@ae707d1ab81c519ae0a6b1f47811d8cbf337083b#egg=openimis-be-im_export"
+      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-im_export_py.git@main-comores#egg=openimis-be-im_export"
     },
     {
       "name": "dhis2_etl",
@@ -153,16 +153,16 @@
       "pip": "openimis-be-controls==v1.1.0"
     },
     {
-      "name": "calculation_comores",
-      "pip": "git+https://github.com/mngoe/openimis-be-calculation_comores_py.git@b3811c2f3ff35896b84acf3c85955167822424ba#egg=openimis-be-calculation_comores"
+	  "name": "calculation_comores",
+	  "pip": "git+https://github.com/mngoe/openimis-be-calculation_comores_py.git@main-comores#egg=openimis-be-calculation_comores"
     },
     {
-      "name": "reportcomores",
-      "pip": "git+https://github.com/mngoe/openimis-be-report-comores_py.git@865f1c13aad6deecf727d3ad7bdd7881ed33a31c#egg=openimis-be-report-comores"
+	  "name": "reportcomores",
+	  "pip": "git+https://github.com/mngoe/openimis-be-report-comores_py.git@master#egg=openimis-be-report-comores"
     },
     {
       "name": "policy_notification",
-      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-policy_notification_py.git@a27eea4a04583ddeec9bb733af8a458cea3712f2#egg=openimis-be-policy_notification"
+      "pip": "git+https://github.com/Y-Note-SAS/openimis-be-policy_notification_py.git@main-comores#egg=openimis-be-policy_notification"
     }
   ]
 }
