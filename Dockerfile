@@ -72,6 +72,12 @@ RUN P=$(python -c "import importlib.util as u; print(u.find_spec('policy_notific
 RUN NO_DATABASE=True python manage.py compilemessages -x zh_Hans
 RUN NO_DATABASE=True python manage.py collectstatic --clear --noinput
 
+# Cache des polices fpdf (.pkl) généré AU BUILD : à l'exécution, le code est en lecture seule
+# et fpdf écrit ce cache à côté du .ttf au premier rendu PDF (OSError: Read-only file system).
+# Les .pkl présents dans le dépôt sont supprimés : ce sont des pickles, on ne charge que ceux produits ici.
+RUN rm -f /openimis-be/openIMIS/fonts/*.pkl \
+ && python -c "import glob; from fpdf import FPDF; p=FPDF(); p.add_page(); fs=sorted(glob.glob('/openimis-be/openIMIS/fonts/*.[tT][tT][fF]')); [(p.add_font('f%d' % i, '', f, uni=True), p.set_font('f%d' % i, '', 10), p.cell(0, 5, 'AMG Comores éàç €', ln=1)) for i, f in enumerate(fs)]; p.output(dest='S'); n=len(glob.glob('/openimis-be/openIMIS/fonts/*.pkl')); print(len(fs), 'polices,', n, 'fichiers cache'); assert n >= 2 * len(fs)"
+
 # --- Contrôles : module report présent --------------------------------------
 RUN python -c "import importlib.util as u; assert u.find_spec('reportbro') is not None, 'reportbro manquant'"
 RUN NO_DATABASE=True python manage.py shell -c "from django.apps import apps; labels={a.label for a in apps.get_app_configs()}; assert 'report' in labels, 'module report absent'; print('OK: module report present')"
