@@ -25,7 +25,7 @@ python-dotenv
 # psycopg2
 #If psycopg2 does not build on your system, try:
 psycopg2-binary==2.9.9
-reportbro-lib~=2.1.1
+reportbro-lib>=3.12.1
 reportbro-fpdf~=1.7.11
 rules
 waitress
