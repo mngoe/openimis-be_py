@@ -551,12 +551,12 @@ SCHEDULER_JOBS = [
     {
         "method": "core.tasks.openimis_test_batch",
         "args": ["cron"],
-        "kwargs": {"id": "openimis_test_batch", "minute": 16, "replace_existing": True},
+        "kwargs": {"id": "openimis_test_batch", "minute": 17, "replace_existing": True},
     },
     {
         "method": "policy.tasks.get_policies_for_renewal",
         "args": ["cron"],
-        "kwargs": {"id": "openimis_renewal_batch", "hour": 14, "minute": 15, "replace_existing": True},
+        "kwargs": {"id": "openimis_renewal_batch", "hour": 2, "minute": 10, "replace_existing": True},
     },
     # {
     #     "method": "policy_notification.tasks.send_notification_messages",
