@@ -82,7 +82,7 @@
 				},
 					{
 					"name": "invoice",
-					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-invoice_py.git@release/24.04#egg=openimis-be-invoice_py"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-invoice_py.git@release/24.04#egg=openimis-be-invoice"
 				},
 				{
 					"name": "im_export",
