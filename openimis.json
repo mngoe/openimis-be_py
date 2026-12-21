@@ -26,7 +26,7 @@
 				},
 					{
 					"name": "medical_pricelist",
-					"pip": "openimis-be-medical_pricelist==v1.6.1"
+					"pip": "git+https://github.com/obenma/openimis-be-medical_pricelist_py.git@feature/security-parity#egg=openimis-be-medical_pricelist"
 				},
 					{
 					"name": "product",
@@ -38,7 +38,7 @@
 				  },
 				  {
 					"name": "policy",
-					"pip": "git+https://github.com/mngoe/openimis-be-policyholder_py.git@release/24.04##egg=openimis-be-policyholder_py"
+					"pip": "git+https://github.com/mngoe/openimis-be-policy_py.git@test-csu#egg=openimis-be-policy"
 				  },
 					{
 					"name": "contribution",
@@ -46,11 +46,11 @@
 				},
 				{
 					"name": "payer",
-					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-payer_py.git@release/24.04#egg=openimis-be-payer_py"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-payer_py.git@release/24.04#egg=openimis-be-payer"
 				  },
 				  {
 					"name": "payment",
-					"pip": "openimis-be-payment==v1.7.1"
+					"pip": "git+https://github.com/obenma/openimis-be-payment_py.git@feature/security-parity-2404#egg=openimis-be-payment"
 				  },
 					{
 					"name": "claim",
@@ -58,7 +58,7 @@
 				},
 					{
 					"name": "claim_batch",
-					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-claim_batch_py@release/24.04#egg=openimis-be-claim_batch_py"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-claim_batch_py@release/24.04#egg=openimis-be-claim_batch"
 				},
 					{
 					"name": "tools",
@@ -74,19 +74,19 @@
 				},
 					{
 					"name": "policyholder",
-					"pip": "openimis-be-policyholder==v1.7.0"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-policyholder_py.git@release/24.04##egg=openimis-be-policyholder"
 				},
 				{
 					"name": "contract",
-					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-contract_py.git@release/24.04#egg=openimis-be-contract_py"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-contract_py.git@release/24.04#egg=openimis-be-contract"
 				},
 					{
 					"name": "invoice",
-					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-api_fhir_r4_py.git@release/24.04#egg=openimis-be-api_fhir_r4_py"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-api_fhir_r4_py.git@release/24.04#egg=openimis-be-api_fhir_r4"
 				},
 				{
 					"name": "im_export",
-					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-im_export_py.git@release/24.04#egg=openimis-be-im_export_py"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-im_export_py.git@release/24.04#egg=openimis-be-im_export"
 				},
 				{
 					"name":"cs",
@@ -102,7 +102,7 @@
 				},
 				{
 					"name": "controls",
-					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-controls_py.git@release/24.04#egg=openimis-be-controls_py"
+					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-controls_py.git@release/24.04#egg=openimis-be-controls"
 				},
 				{
 					"name": "cache_manager",
