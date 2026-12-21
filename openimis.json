@@ -111,6 +111,14 @@
 				{
 					"name": "medical_controller",
 					"pip": "git+https://github.com/Y-Note-SAS/openimis-be-medical_controller_py.git@test-csu#egg=openimis-be-medical_controller"
+				},
+				{
+					"name": "contribution_plan",
+					"pip": "openimis-be-contribution-plan==v1.7.0"
+				},
+				{
+					"name": "calculation",
+					"pip": "openimis-be-calculation==v1.7.1"
 				}
 		]
   }
