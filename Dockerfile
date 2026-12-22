@@ -47,7 +47,7 @@ RUN chmod 0555 script/entrypoint.sh
 
 # --- Modules : depuis openimis.json de la branche (OPENIMIS_CONF_JSON vide → le fichier est lu) ---
 RUN python modules-requirements.py openimis.json > modules-requirements.txt \
- && pip install -r modules-requirements.txt \
+ && pip uninstall -r modules-requirements.txt -y && pip install -r modules-requirements.txt \
  && pip freeze | grep -i openimis > /openimis-be/MODULES.lock \
  && cat /openimis-be/MODULES.lock
 
