@@ -1,5 +1,4 @@
-#
-# Copyright (C) 2017-2020 jobsta
+# Copyright (C) 2017-2022 jobsta
 #
 # This file is part of ReportBro, a library to generate PDF and Excel reports.
 # Demos can be found at https://www.reportbro.com
@@ -14,30 +13,30 @@
 # https://www.reportbro.com/license/agreement
 #
 
-from __future__ import unicode_literals
-from __future__ import division
 import base64
 import fpdf
+import importlib.resources
 import re
-import xlsxwriter
-import pkg_resources
-from io import BytesIO, BufferedReader
 import os
+import urllib
+import urllib.parse
+import xlsxwriter
+from copy import deepcopy
+from babel import Locale
+from babel.core import UnknownLocaleError
+from datetime import datetime
+from fpdf.enums import TextEmphasis
+from io import BufferedReader, IOBase
+from typing import Union
+from urllib import request
 
 from .containers import ReportBand
 from .elements import *
 from .enums import *
+from .errors import Error, ReportBroError, ReportBroInternalError
 from .structs import Parameter, TextStyle
-from .utils import get_int_value, parse_datetime_string, PY3
+from .utils import current_datetime_str, get_int_value, parse_datetime_string
 
-
-try:
-    basestring  # For Python 2, str and unicode
-except NameError:
-    basestring = str
-
-if PY3:
-    long = int
 
 regex_valid_identifier = re.compile(r'^[^\d\W]\w*$', re.U)
 
@@ -58,23 +57,30 @@ class DocumentPDFRenderer:
         self.filename = filename
         self.add_watermark = add_watermark
         self.page_limit = page_limit
+        self.page_count = 0
+        self.creation_date = report.creation_date
 
     def add_page(self):
         self.pdf_doc.add_page()
         self.context.inc_page_number()
+
+    def get_page_count(self):
+        return self.context.get_page_count()
 
     def is_finished(self):
         return self.content_band.is_finished()
 
     def render(self):
         watermark_width = watermark_height = 0
-        watermark_filename = pkg_resources.resource_filename('reportbro', 'data/logo_watermark.png')
+        watermark_filename = None
         if self.add_watermark:
-            if not os.path.exists(watermark_filename):
-                self.add_watermark = False
-            else:
-                watermark_width = self.document_properties.page_width / 3
-                watermark_height = watermark_width * (115 / 460)
+            with importlib.resources.path('reportbro.data', 'logo_watermark.png') as p:
+                watermark_filename = p
+                if watermark_filename.exists():
+                    watermark_width = self.document_properties.page_width / 3
+                    watermark_height = watermark_width * (115 / 460)
+                else:
+                    self.add_watermark = False
 
         self.content_band.prepare(self.context, self.pdf_doc)
         page_count = 1
@@ -87,12 +93,13 @@ class DocumentPDFRenderer:
             if self.document_properties.footer_display == BandDisplay.always or\
                     (self.document_properties.footer_display == BandDisplay.not_on_first_page and page_count != 1):
                 height -= self.document_properties.footer_size
-            complete = self.content_band.create_render_elements(0, height, self.context, self.pdf_doc)
+            complete = self.content_band.create_render_elements(
+                0, height, is_top_of_page=True, ctx=self.context, pdf_doc=self.pdf_doc)
             if complete:
                 break
             page_count += 1
             if self.page_limit and page_count > self.page_limit:
-                raise RuntimeError('Too many pages (probably an endless loop)')
+                raise ReportBroInternalError('Too many pages (probably an endless loop)', log_error=False)
         self.context.set_page_count(page_count)
 
         footer_offset_y = self.document_properties.page_height -\
@@ -115,7 +122,8 @@ class DocumentPDFRenderer:
                 content_offset_y += self.document_properties.header_size
                 self.header_band.prepare(self.context, self.pdf_doc)
                 self.header_band.create_render_elements(
-                    0, self.document_properties.header_size, self.context, self.pdf_doc)
+                    0, self.document_properties.header_size,
+                    is_top_of_page=True, ctx=self.context, pdf_doc=self.pdf_doc)
                 self.header_band.render_pdf(
                     self.document_properties.margin_left, self.document_properties.margin_top, self.pdf_doc)
                 self.header_band.reset()
@@ -123,7 +131,8 @@ class DocumentPDFRenderer:
                     (self.document_properties.footer_display == BandDisplay.not_on_first_page and page_number != 1):
                 self.footer_band.prepare(self.context, self.pdf_doc)
                 self.footer_band.create_render_elements(
-                    0, self.document_properties.footer_size, self.context, self.pdf_doc)
+                    0, self.document_properties.footer_size,
+                    is_top_of_page=True, ctx=self.context, pdf_doc=self.pdf_doc)
                 self.footer_band.render_pdf(self.document_properties.margin_left, footer_offset_y, self.pdf_doc)
                 self.footer_band.reset()
 
@@ -132,18 +141,23 @@ class DocumentPDFRenderer:
 
         self.header_band.cleanup()
         self.footer_band.cleanup()
-        dest = 'F' if self.filename else 'S'
-        return self.pdf_doc.output(name=self.filename, dest=dest)
+
+        if self.creation_date:
+            self.pdf_doc.set_creation_date(self.creation_date)
+
+        return self.pdf_doc.output(name=self.filename)
 
 
 class DocumentXLSXRenderer:
-    def __init__(self, header_band, content_band, footer_band, report, context, filename):
+    def __init__(self, header_band, content_band, footer_band, report, context, filename, options):
         self.header_band = header_band
         self.content_band = content_band
         self.footer_band = footer_band
         self.document_properties = report.document_properties
         self.workbook_mem = BytesIO()
-        self.workbook = xlsxwriter.Workbook(filename if filename else self.workbook_mem)
+        self.workbook = xlsxwriter.Workbook(filename if filename else self.workbook_mem, options)
+        if report.creation_date:
+            self.workbook.set_properties({'created': report.creation_date})
         self.worksheet = self.workbook.add_worksheet()
         self.context = context
         self.filename = filename
@@ -181,15 +195,22 @@ class DocumentXLSXRenderer:
         if width > self.column_widths[col]:
             self.column_widths[col] = width
 
-    def write(self, row, col, colspan, text, cell_format, width, url=None):
+    def write(self, row, col, colspan, data, cell_format, width, url=None, spreadsheet_type=None):
         if colspan > 1:
-            self.worksheet.merge_range(row, col, row, col + colspan - 1, text, cell_format)
+            self.worksheet.merge_range(row, col, row, col + colspan - 1, data, cell_format)
         elif not url:
-            self.worksheet.write(row, col, text, cell_format)
+            if spreadsheet_type == SpreadsheetType.number:
+                self.worksheet.write_number(row, col, data, cell_format)
+            elif spreadsheet_type == SpreadsheetType.date:
+                self.worksheet.write_datetime(row, col, data, cell_format)
+            elif spreadsheet_type == SpreadsheetType.text:
+                self.worksheet.write_string(row, col, data, cell_format)
+            else:
+                self.worksheet.write(row, col, data, cell_format)
             self.update_column_width(col, width)
         # url also works combined with colspan, the first cell of the range is simply overwritten
         if url:
-            self.worksheet.write_url(row, col, url, cell_format, text)
+            self.worksheet.write_url(row, col, url, cell_format, data)
 
     def insert_image(self, row, col, image_filename, image_data, width, url=None):
         options = dict()
@@ -244,14 +265,14 @@ class DocumentProperties:
             unit = Unit[data.get('unit')]
             if unit == Unit.mm:
                 if self.page_width < 30 or self.page_width >= 100000:
-                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='page'))
-                elif self.page_height < 30 or self.page_height >= 100000:
-                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='page'))
+                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='pageWidth'))
+                elif self.page_height < 10 or self.page_height >= 100000:
+                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='pageHeight'))
             elif unit == Unit.inch:
                 if self.page_width < 1 or self.page_width >= 1000:
-                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='page'))
+                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='pageWidth'))
                 elif self.page_height < 1 or self.page_height >= 1000:
-                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='page'))
+                    self.report.errors.append(Error('errorMsgInvalidPageSize', object_id=self.id, field='pageHeight'))
         dpi = 72
         if unit == Unit.mm:
             self.page_width = round((dpi * self.page_width) / 25.4)
@@ -267,8 +288,18 @@ class DocumentProperties:
         self.margin_bottom = get_int_value(data, 'marginBottom')
         self.pattern_locale = data.get('patternLocale', '')
         self.pattern_currency_symbol = data.get('patternCurrencySymbol', '')
-        if self.pattern_locale not in ('de', 'en', 'es', 'fr', 'it'):
-            raise RuntimeError('invalid pattern_locale')
+        try:
+            rbro_locale = Locale.parse(self.pattern_locale)
+        except (UnknownLocaleError, ValueError, TypeError):
+            raise ReportBroInternalError('invalid pattern_locale', log_error=False)
+        self.pattern_number_group_symbol = data.get('patternNumberGroupSymbol', '')
+        if self.pattern_number_group_symbol and len(self.pattern_number_group_symbol) > 1:
+            raise ReportBroInternalError('invalid pattern_number_group_symbol', log_error=False)
+
+        if self.pattern_number_group_symbol:
+            rbro_locale.number_symbols  # ensure instance has been populated
+            self.pattern_locale = deepcopy(rbro_locale)
+            self.pattern_locale.number_symbols['latn']['group'] = self.pattern_number_group_symbol
 
         self.header = bool(data.get('header'))
         if self.header:
@@ -288,10 +319,17 @@ class DocumentProperties:
             self.content_height = self.page_height - self.header_size - self.footer_size -\
                 self.margin_top - self.margin_bottom
 
+        creation_date = data.get('creationDate')
+        if creation_date:
+            self.creation_date = parse_datetime_string(creation_date)
+        else:
+            self.creation_date = None
+
 
 class ImageData:
-    def __init__(self, ctx, image_id, source, image_file, is_test_data, headers):
-        self.image_fp = None
+    def __init__(self, ctx, image_id, source, image_file, is_test_data, headers,
+                 allow_local_image, allow_external_image):
+        self.image_data = None
         self.image_type = None
         image_uri = None  # can be either url or file path
         image_url = None
@@ -309,12 +347,11 @@ class ImageData:
                         # file object (only possible if report data is passed directly from python code
                         # and not via web request)
                         img_data, _ = ctx.get_parameter_data(param_ref)
-                        if isinstance(img_data, BufferedReader) or\
-                                (PY2 and isinstance(img_data, file)):
-                            self.image_fp = img_data
+                        if isinstance(img_data, BufferedReader):
+                            self.image_data = img_data
                             pos = img_data.name.rfind('.')
                             self.image_type = img_data.name[pos+1:].lower() if pos != -1 else ''
-                        elif isinstance(img_data, basestring):
+                        elif isinstance(img_data, str):
                             img_data_b64 = img_data
                     else:
                         raise ReportBroError(
@@ -325,7 +362,7 @@ class ImageData:
             else:
                 image_uri = source
 
-        if img_data_b64 is None and not image_uri and self.image_fp is None and image_file:
+        if img_data_b64 is None and not image_uri and self.image_data is None and image_file:
             # static image base64 encoded within image element
             img_data_b64 = image_file
 
@@ -336,15 +373,12 @@ class ImageData:
                     Error('errorMsgInvalidImage', object_id=image_id, field='source'))
             self.image_type = m.group(1).lower()
             img_data = base64.b64decode(re.sub('^data:image/.+;base64,', '', img_data_b64))
-            self.image_fp = BytesIO(img_data)
+            self.image_data = BytesIO(img_data)
         elif image_uri:
             if image_uri.startswith("http://") or image_uri.startswith("https://"):
                 image_url = image_uri
                 try:
-                    if PY2:
-                        parse_result = urllib2.urlparse.urlparse(image_url)
-                    else:
-                        parse_result = urllib.parse.urlparse(image_url)
+                    parse_result = urllib.parse.urlparse(image_url)
                     pos = parse_result.path.rfind('.')
                     self.image_type = parse_result.path[pos+1:].lower() if pos != -1 else ''
                 except ValueError as ex:
@@ -361,29 +395,36 @@ class ImageData:
                     Error('errorMsgInvalidImageSource', object_id=image_id, field='source'))
 
         if self.image_type is not None:
-            if self.image_type not in ('png', 'jpg', 'jpeg'):
+            if self.image_type == 'jpg':
+                # set 'jpeg' instead of 'jpg' (same extension as used in Pillow library)
+                self.image_type = 'jpeg'
+            if self.image_type not in ('png', 'jpeg', 'webp'):
                 raise ReportBroError(
                     Error('errorMsgUnsupportedImageType', object_id=image_id, field='source'))
 
         if image_url:
+            if not allow_external_image:
+                raise ReportBroError(
+                    Error('errorMsgExternalImageNotAllowed', object_id=image_id, field='source'))
+
             try:
-                if PY2:
-                    req = urllib2.Request(image_url, headers=headers)
-                    self.image_fp = BytesIO(urllib2.urlopen(req).read())
-                else:
-                    req = urllib.request.Request(image_url, headers=headers)
-                    self.image_fp = BytesIO(urllib.request.urlopen(req).read())
+                req = request.Request(image_url, headers=headers)
+                self.image_data = BytesIO(request.urlopen(req).read())
             except Exception as ex:
                 raise ReportBroError(
                     Error('errorMsgLoadingImageFailed', object_id=image_id, field='source', info=str(ex)))
         elif image_path:
+            if not allow_local_image:
+                raise ReportBroError(
+                    Error('errorMsgLocalImageNotAllowed', object_id=image_id, field='source'))
+
             try:
                 cwd = os.getcwd()
                 image_path = os.path.abspath(image_path)
                 # make sure image file access is restricted to application
                 if os.path.commonprefix([cwd, image_path]) != cwd:
                     raise Exception('Accessing file outside of application path not allowed')
-                self.image_fp = open(image_path, 'rb')
+                self.image_data = open(image_path, 'rb')
             except Exception as ex:
                 raise ReportBroError(
                     Error('errorMsgLoadingImageFailed', object_id=image_id, field='source', info=str(ex)))
@@ -398,20 +439,21 @@ class FPDFRB(fpdf.FPDF):
             orientation = 'L'
             dimension = (document_properties.page_height, document_properties.page_width)
         fpdf.FPDF.__init__(self, orientation=orientation, unit='pt', format=dimension)
+        # page breaks are handled by reportbro
+        fpdf.FPDF.set_auto_page_break(self, False)
         self.x = 0
         self.y = 0
-        self.set_doc_option('core_fonts_encoding', core_fonts_encoding)
-        self.set_doc_option('encode_error_handling', encode_error_handling)
+        self.core_fonts_encoding = core_fonts_encoding
+        self.encode_error_handling = encode_error_handling
         self.loaded_images = dict()
         self.available_fonts = dict(
-            courier=dict(standard_font=True),
-            helvetica=dict(standard_font=True),
-            times=dict(standard_font=True))
+            courier=dict(standard_font=True, text_shaping=False),
+            helvetica=dict(standard_font=True, text_shaping=False),
+            times=dict(standard_font=True, text_shaping=False))
         if additional_fonts:
             for additional_font in additional_fonts:
                 filename = additional_font.get('filename', '')
-                font = dict(
-                    standard_font=False, uni=additional_font.get('uni', True))
+                font = dict(standard_font=False, text_shaping=False)
 
                 regular_style = dict(
                     font_filename=filename, style='', font_added=False)
@@ -442,7 +484,8 @@ class FPDFRB(fpdf.FPDF):
                 font['styleI'] = italic_style
                 font['styleBI'] = bold_italic_style
 
-                self.available_fonts[additional_font.get('value', '')] = font
+                # store fonts with lowercase font name
+                self.available_fonts[additional_font.get('value', '').lower()] = font
 
     def add_image(self, img, image_key):
         self.loaded_images[image_key] = img
@@ -450,7 +493,13 @@ class FPDFRB(fpdf.FPDF):
     def get_image(self, image_key):
         return self.loaded_images.get(image_key)
 
-    def set_font(self, family, style='', size=0, underline=False):
+    def get_font(self, family):
+        font_name = family.lower()
+        # fonts are stored with lowercase font name
+        return self.available_fonts.get(font_name)
+
+    def set_font(self, family=None, style: Union[str, TextEmphasis] = '', size: float = 0,
+                 underline: bool = False, strikethrough: bool = False):
         """Set font in underlying pdf renderer.
 
         This font is used for all following text rendering calls until changed again.
@@ -458,12 +507,20 @@ class FPDFRB(fpdf.FPDF):
         :param family: name of the font which must either be one of the standard
         fonts (courier, helvetica, times) or added to ReportBro instance with the
         additional_fonts setting.
+        :param style: empty string (by default) or a combination of one or several
+        letters among B (bold), I (italic) and U (underline).
         :param size: font size, if not set then the standard font size is used.
         :param underline: True if text should be rendered with underlined style.
-        :return: True if font exists, False otherwise.
+        :param strikethrough: True if text should be rendered with a strikethrough.
+        :return: font or None if font for given name does not exist.
         """
-        font = self.available_fonts.get(family)
+        font_name = family.lower()
+        # fonts are stored with lowercase font name
+        font = self.available_fonts.get(font_name)
         if font:
+            if isinstance(style, TextEmphasis):
+                style = style.style
+
             if not font['standard_font']:
                 # get font for specific style
                 if style:
@@ -477,22 +534,32 @@ class FPDFRB(fpdf.FPDF):
                     style_font = font['style']
 
                 if not style_font['font_added']:
-                    self.add_font(
-                        family, style=style, fname=style_font['font_filename'], uni=font['uni'])
+                    self.add_font(font_name, style=style, fname=style_font['font_filename'])
                     style_font['font_added'] = True
 
             if underline:
                 style += 'U'
+            if strikethrough:
+                style += 'S'
+
             fpdf.FPDF.set_font(self, family, style, size)
-            return True
+            return font
         else:
-            return False
+            return None
+
+    def print_text(self, x, y, text_line, link='', object_id=-1, field=''):
+        try:
+            fpdf.FPDF.text(self, x, y, text_line)
+        except fpdf.FPDFException:
+            raise ReportBroError(Error('errorMsgMissingGlyph', object_id=object_id, field=field))
 
 
 class Report:
     def __init__(self, report_definition, data, is_test_data=False, additional_fonts=None,
                  page_limit=10000, request_headers=None, encode_error_handling='strict',
-                 core_fonts_encoding='windows-1252'):
+                 core_fonts_encoding='windows-1252', spreadsheet_options=None,
+                 allow_local_image=True, allow_external_image=False,
+                 custom_functions=None):
         """Create Report instance which can then be used to generate pdf and xlsx reports.
 
         :param report_definition: The report object containg report elements, parameters,
@@ -512,13 +579,27 @@ class Report:
         If set to 0 or None then no page limit is used.
         :param request_headers: request headers used when images are fetched by url
         :param encode_error_handling: defines behaviour when a character cannot
-        be encoded with the encoding used for the core fonts. The following options exist:
+        be encoded with the encoding used for the core fonts or when a character
+        is missing in a TrueType Font (custom font). The following options exist:
         - 'strict': raise a UnicodeDecodeError exception
         - 'ignore': just leave the character out of the result
-        - 'replace': use U+FFFD replacement character
+        - 'replace': use '?' as replacement character
         :param core_fonts_encoding: defines the encoding when using the core fonts.
         Default is 'windows-1252' which is usually the best choice for English and many European
         languages including Spanish, French, and German.
+        :param spreadsheet_options: options to change default conversion for string content in spreadsheet.
+        The dict parameter can contain the following keys:
+        - 'strings_to_numbers': enable converting strings to numbers. Default is False.
+        - 'strings_to_formulas': enable converting strings to formulas. Default is True.
+        - 'strings_to_urls': enable converting strings to urls. Default is True.
+        :param allow_local_image: If set to True an image source can contain a relative path to an image
+        file on the local file system. If set to False an error is thrown in case a path is specified for an image.
+        :param allow_external_image: If set to True an image source can contain an external url. The image will be
+        downloaded on the fly when rendering the spreadsheet. If set to False an error is thrown
+        in case an url is specified for an image.
+        :param custom_functions: optional dict containing functions which can be used when an expression
+        is evaluated. The dict key is the function name and the value is a function with an arbitrary number
+        of arguments.
         """
         assert isinstance(report_definition, dict)
         assert isinstance(data, dict)
@@ -532,6 +613,7 @@ class Report:
         self.header = ReportBand(BandType.header, '0_header', self.containers, self)
         self.content = ReportBand(BandType.content, '0_content', self.containers, self)
         self.footer = ReportBand(BandType.footer, '0_footer', self.containers, self)
+        self.page_count = 0
 
         self.parameters = dict()
         self.styles = dict()
@@ -576,6 +658,11 @@ class Report:
         self.request_headers = {'User-Agent': 'Mozilla/5.0'}
         if request_headers is not None:
             self.request_headers = request_headers
+        self.spreedsheet_options = spreadsheet_options or dict()
+        self.allow_local_image = allow_local_image
+        self.allow_external_image = allow_external_image
+
+        self.images = dict()  # cached image data
 
         version = report_definition.get('version')
         if isinstance(version, int):
@@ -584,6 +671,7 @@ class Report:
                 for doc_element in report_definition.get('docElements'):
                     if DocElementType[doc_element.get('elementType')] == DocElementType.table:
                         doc_element['contentDataRows'] = [doc_element.get('contentData')]
+        report_definition['version'] = 6
 
         # list is needed to compute parameters (parameters with expression) in given order
         parameter_list = []
@@ -595,63 +683,84 @@ class Report:
             parameter_list.append(parameter)
 
         for item in report_definition.get('styles'):
-            style = TextStyle(item)
+            item_type = item.get('type', 'text')
+            if item_type == 'text':
+                style = TextStyle(self, item)
+            elif item_type == 'line':
+                style = LineStyle(self, item)
+            elif item_type == 'image':
+                style = ImageStyle(self, item)
+            elif item_type == 'table':
+                style = TableStyle(self, item)
+            elif item_type == 'tableBand':
+                style = TableBandStyle(self, item)
+            elif item_type == 'frame':
+                style = FrameStyle(self, item)
+            elif item_type == 'sectionBand':
+                style = SectionBandStyle(self, item)
+            else:
+                assert False
             style_id = int(item.get('id'))
             self.styles[style_id] = style
 
-        for doc_element in report_definition.get('docElements'):
-            element_type = DocElementType[doc_element.get('elementType')]
-            container_id = str(doc_element.get('containerId'))
-            container = None
-            if container_id:
-                container = self.containers.get(container_id)
-            elem = None
-            if element_type == DocElementType.text:
-                elem = TextElement(self, doc_element)
-            elif element_type == DocElementType.line:
-                elem = LineElement(self, doc_element)
-            elif element_type == DocElementType.image:
-                elem = ImageElement(self, doc_element)
-            elif element_type == DocElementType.bar_code:
-                elem = BarCodeElement(self, doc_element)
-            elif element_type == DocElementType.table:
-                elem = TableElement(self, doc_element)
-            elif element_type == DocElementType.page_break:
-                elem = PageBreakElement(self, doc_element)
-            elif element_type == DocElementType.frame:
-                elem = FrameElement(self, doc_element, self.containers)
-            elif element_type == DocElementType.section:
-                elem = SectionElement(self, doc_element, self.containers)
+        # do not init elements in case of existing errors as this could cause an exception
+        # (e.g. wrong parameter value type in case of duplicate parameter)
+        if not self.errors:
+            for doc_element in report_definition.get('docElements'):
+                element_type = DocElementType[doc_element.get('elementType')]
+                container_id = str(doc_element.get('containerId'))
+                container = None
+                if container_id:
+                    container = self.containers.get(container_id)
+                elem = None
+                if element_type == DocElementType.text:
+                    elem = TextElement(self, doc_element)
+                elif element_type == DocElementType.line:
+                    elem = LineElement(self, doc_element)
+                elif element_type == DocElementType.image:
+                    elem = ImageElement(self, doc_element)
+                elif element_type == DocElementType.bar_code:
+                    elem = BarCodeElement(self, doc_element)
+                elif element_type == DocElementType.table:
+                    elem = TableElement(self, doc_element)
+                elif element_type == DocElementType.page_break:
+                    elem = PageBreakElement(self, doc_element)
+                elif element_type == DocElementType.frame:
+                    elem = FrameElement(self, doc_element, self.containers)
+                elif element_type == DocElementType.section:
+                    elem = SectionElement(self, doc_element, self.containers)
 
-            if elem and container:
-                if container.is_visible():
-                    if elem.x < 0:
-                        self.errors.append(Error('errorMsgInvalidPosition', object_id=elem.id, field='x'))
-                    elif elem.x + elem.width > container.width:
-                        self.errors.append(Error('errorMsgInvalidSize', object_id=elem.id, field='width'))
-                    if elem.y < 0:
-                        self.errors.append(Error('errorMsgInvalidPosition', object_id=elem.id, field='y'))
-                    elif elem.y + elem.height > container.height:
-                        print("Ignoring size error...")
-                        # self.errors.append(Error('errorMsgInvalidSize', object_id=elem.id, field='height'))
-                container.add(elem)
+                if elem and container:
+                    if container.is_visible():
+                        if elem.x < 0:
+                            self.errors.append(Error('errorMsgInvalidPosition', object_id=elem.id, field='x'))
+                        elif elem.x + elem.width > container.width:
+                            self.errors.append(Error('errorMsgInvalidSize', object_id=elem.id, field='width'))
+                        if elem.y < 0:
+                            self.errors.append(Error('errorMsgInvalidPosition', object_id=elem.id, field='y'))
+                        elif elem.y + elem.height > container.height:
+                            print("Ignoring size error...")
+                            # self.errors.append(Error('errorMsgInvalidSize', object_id=elem.id, field='height'))
+                    container.add(elem)
 
-        self.context = Context(self, self.parameters, self.data)
+            self.context = Context(self, self.parameters, self.data, custom_functions=custom_functions)
+            self.process_data(dest_data=self.data, src_data=data, parameters=parameter_list,
+                              is_test_data=is_test_data, parents=[])
 
-        self.images = dict()  # cached image data
-
-        self.process_data(dest_data=self.data, src_data=data, parameters=parameter_list,
-                          is_test_data=is_test_data, parents=[])
         try:
             if not self.errors:
                 self.evaluate_parameters(parameter_list, self.data)
         except ReportBroError as err:
             self.errors.append(err.error)
 
+        self.creation_date = None
+
     def load_image(self, image_key, ctx, image_id, source, image_file):
         # test if image is not already loaded into image cache
         if image_key not in self.images:
-            image = ImageData(ctx, image_id, source, image_file, self.is_test_data, headers=self.request_headers)
+            image = ImageData(
+                ctx, image_id, source, image_file, self.is_test_data, headers=self.request_headers,
+                allow_local_image=self.allow_local_image, allow_external_image=self.allow_external_image)
             self.images[image_key] = image
 
     def get_image(self, image_key):
@@ -663,11 +772,18 @@ class Report:
             report=self, context=self.context, additional_fonts=self.additional_fonts,
             filename=filename, add_watermark=add_watermark, page_limit=self.page_limit,
             encode_error_handling=self.encode_error_handling, core_fonts_encoding=self.core_fonts_encoding)
-        return renderer.render()
+        rv = renderer.render()
+        self.page_count = renderer.get_page_count()
+        return rv
 
     def generate_xlsx(self, filename=''):
-        renderer = DocumentXLSXRenderer(header_band=self.header, content_band=self.content, footer_band=self.footer,
-                report=self, context=self.context, filename=filename)
+        options = dict()
+        options['strings_to_numbers'] = self.spreedsheet_options.get('strings_to_numbers', False)
+        options['strings_to_formulas'] = self.spreedsheet_options.get('strings_to_formulas', True)
+        options['strings_to_urls'] = self.spreedsheet_options.get('strings_to_urls', True)
+        renderer = DocumentXLSXRenderer(
+            header_band=self.header, content_band=self.content, footer_band=self.footer,
+            report=self, context=self.context, filename=filename, options=options)
         return renderer.render()
 
     # goes through all elements in header, content and footer and throws a ReportBroError in case
@@ -680,36 +796,36 @@ class Report:
             self.footer.prepare(self.context, only_verify=True)
 
     def parse_parameter_value(self, parameter, parent_id, is_test_data, parameter_type, value):
-        error_field = 'test_data' if is_test_data else 'type'
-        if parameter_type == ParameterType.string:
+        error_field = 'testData' if is_test_data else 'type'
+        if parameter_type in (ParameterType.string, ParameterType.rich_text):
             if value is not None:
-                if not isinstance(value, basestring):
-                    raise RuntimeError('value of parameter {name} must be str type (unicode for Python 2.7.x)'.
-                            format(name=parameter.name))
+                if not isinstance(value, str):
+                    raise ReportBroInternalError(
+                        f'value of parameter {parameter.name} must be str type', log_error=False)
             elif not parameter.nullable:
                 value = ''
 
         elif parameter_type == ParameterType.number:
             if value:
-                if isinstance(value, basestring):
+                if isinstance(value, str):
                     value = value.replace(',', '.')
                 try:
                     value = decimal.Decimal(str(value))
                 except (decimal.InvalidOperation, TypeError):
                     if parent_id and is_test_data:
-                        self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='test_data'))
+                        self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='testData'))
                         self.errors.append(Error('errorMsgInvalidNumber', object_id=parameter.id, field='type'))
                     else:
                         self.errors.append(Error('errorMsgInvalidNumber',
                                                  object_id=parameter.id, field=error_field, context=parameter.name))
             elif value is not None:
-                if isinstance(value, (int, long, float)):
+                if isinstance(value, (int, float)):
                     value = decimal.Decimal(0)
-                elif is_test_data and isinstance(value, basestring):
+                elif is_test_data and isinstance(value, str):
                     value = None if parameter.nullable else decimal.Decimal(0)
                 elif not isinstance(value, decimal.Decimal):
                     if parent_id and is_test_data:
-                        self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='test_data'))
+                        self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='testData'))
                         self.errors.append(Error('errorMsgInvalidNumber', object_id=parameter.id, field='type'))
                     else:
                         self.errors.append(Error('errorMsgInvalidNumber',
@@ -724,7 +840,7 @@ class Report:
                 value = False
 
         elif parameter_type == ParameterType.date:
-            if isinstance(value, basestring):
+            if isinstance(value, str):
                 if is_test_data and not value:
                     value = None if parameter.nullable else datetime.datetime.now()
                 else:
@@ -732,7 +848,7 @@ class Report:
                         value = parse_datetime_string(value)
                     except (ValueError, TypeError):
                         if parent_id and is_test_data:
-                            self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='test_data'))
+                            self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='testData'))
                             self.errors.append(Error('errorMsgInvalidDate', object_id=parameter.id, field='type'))
                         else:
                             self.errors.append(Error('errorMsgInvalidDate',
@@ -742,7 +858,7 @@ class Report:
                     value = datetime.datetime(value.year, value.month, value.day)
             elif value is not None:
                 if parent_id and is_test_data:
-                    self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='test_data'))
+                    self.errors.append(Error('errorMsgInvalidTestData', object_id=parent_id, field='testData'))
                     self.errors.append(Error('errorMsgInvalidDate', object_id=parameter.id, field='type'))
                 else:
                     self.errors.append(Error('errorMsgInvalidDate',
@@ -752,7 +868,7 @@ class Report:
         return value
 
     def process_data(self, dest_data, src_data, parameters, is_test_data, parents):
-        field = 'test_data' if is_test_data else 'type'
+        field = 'testData' if is_test_data else 'type'
         parent_id = parents[-1].id if parents else None
         for parameter in parameters:
             if parameter.is_internal:
@@ -764,8 +880,41 @@ class Report:
             if not parameter.is_evaluated():
                 value = src_data.get(parameter.name)
                 if parameter_type in (ParameterType.string, ParameterType.number,
-                                      ParameterType.boolean, ParameterType.date):
+                                      ParameterType.boolean, ParameterType.date, ParameterType.rich_text):
                     value = self.parse_parameter_value(parameter, parent_id, is_test_data, parameter_type, value)
+                    dest_data[parameter.name] = value
+                elif parameter_type == ParameterType.image:
+                    if value:
+                        if isinstance(value, str):
+                            # base64 encoded image data
+                            if not value.startswith('data:image'):
+                                raise ReportBroInternalError(
+                                    f'value of parameter {parameter.name} must be base64 encoded image data '
+                                    'and start with "data:image"', log_error=False)
+                        elif isinstance(value, IOBase):
+                            # image passed as file object
+                            pass
+                        else:
+                            raise ReportBroInternalError(
+                                f'value of image parameter {parameter.name} must be string with base64 encoded '
+                                'image data or a file object of the image', log_error=False)
+                        dest_data[parameter.name] = value
+                elif parameter_type == ParameterType.simple_array:
+                    if isinstance(value, list):
+                        list_values = []
+                        for list_value in value:
+                            parsed_value = self.parse_parameter_value(
+                                parameter, parent_id, is_test_data, parameter.array_item_type, list_value)
+                            list_values.append(parsed_value)
+                        dest_data[parameter.name] = list_values
+                    elif value is None:
+                        if not parameter.nullable:
+                            value = []
+                        dest_data[parameter.name] = value
+                    else:
+                        self.errors.append(Error(
+                            'errorMsgInvalidArray',
+                            object_id=parameter.id, field=field, context=parameter.name))
                 elif not parents:
                     if parameter_type == ParameterType.array:
                         if isinstance(value, list):
@@ -783,25 +932,11 @@ class Report:
                                 dest_array_item['row_number'] = row_number
                                 dest_array.append(dest_array_item)
                             parents = parents[:-1]
-                            value = dest_array
+                            dest_data[parameter.name] = dest_array
                         elif value is None:
                             if not parameter.nullable:
                                 value = []
-                        else:
-                            self.errors.append(Error(
-                                'errorMsgInvalidArray',
-                                object_id=parameter.id, field=field, context=parameter.name))
-                    elif parameter_type == ParameterType.simple_array:
-                        if isinstance(value, list):
-                            list_values = []
-                            for list_value in value:
-                                parsed_value = self.parse_parameter_value(
-                                    parameter, parent_id, is_test_data, parameter.array_item_type, list_value)
-                                list_values.append(parsed_value)
-                            value = list_values
-                        elif value is None:
-                            if not parameter.nullable:
-                                value = []
+                            dest_data[parameter.name] = value
                         else:
                             self.errors.append(Error(
                                 'errorMsgInvalidArray',
@@ -819,46 +954,53 @@ class Report:
                                     dest_data=dest_map, src_data=value, parameters=parameter.children,
                                     is_test_data=is_test_data, parents=parents)
                                 parents = parents[:-1]
-                                value = dest_map
+                                dest_data[parameter.name] = dest_map
                             else:
                                 self.errors.append(Error(
                                     'errorMsgInvalidMap',
-                                    object_id=parameter.id, field='type', context=parameter.name))
+                                    object_id=parameter.id, field=field, context=parameter.name))
+                        elif value is None:
+                            dest_data[parameter.name] = value
                         else:
                             self.errors.append(Error(
-                                'errorMsgMissingData',
-                                object_id=parameter.id, field='name', context=parameter.name))
-                dest_data[parameter.name] = value
+                                'errorMsgInvalidMap',
+                                object_id=parameter.id, field=field, context=parameter.name))
+                else:
+                    # nested parameters (array / map inside other array / map parameter) are only
+                    # supported in PLUS version
+                    self.errors.append(Error(
+                        'errorMsgPlusVersionRequired', object_id=parameter.id, field='type', context=parameter.name))
+
+    def evaluate_parameter(self, parameter, data):
+        if parameter.is_evaluated():
+            self.evaluate_parameter_expr(parameter, data)
+        elif parameter.type == ParameterType.map:
+            for field in parameter.children:
+                self.evaluate_parameter(field, data=data[parameter.name])
+        elif parameter.type == ParameterType.array:
+            eval_fields = []
+            for field in parameter.children:
+                if field.needs_evaluation:
+                    eval_fields.append(field)
+            if eval_fields:
+                param_ref = self.context.get_parameter(parameter.name)
+                if param_ref is not None:
+                    rows, data_exists = self.context.get_parameter_data(param_ref)
+                    if data_exists:
+                        row_parameters = dict()
+                        for row_parameter in parameter.children:
+                            row_parameters[row_parameter.name] = row_parameter
+
+                        for row in rows:
+                            self.context.push_context(row_parameters, row, data_source=param_ref.parameter)
+                            for field in eval_fields:
+                                self.evaluate_parameter(field, data=row)
+                            self.context.pop_context()
 
     def evaluate_parameters(self, parameters, data):
         for parameter in parameters:
-            if not parameter.is_internal:
-                if parameter.is_evaluated():
-                    self.evaluate_parameter_expr(parameter, data)
-                elif parameter.type == ParameterType.map:
-                    for field in parameter.children:
-                        if field.is_evaluated():
-                            # set dest_data so evaluated expression is set in map
-                            self.evaluate_parameter_expr(field, data, dest_data=data[parameter.name])
-                elif parameter.type == ParameterType.array:
-                    eval_fields = []
-                    for field in parameter.children:
-                        if field.eval:
-                            eval_fields.append(field)
-                    if eval_fields:
-                        param_ref = self.context.get_parameter(parameter.name)
-                        if param_ref is not None:
-                            rows, data_exists = self.context.get_parameter_data(param_ref)
-                            if data_exists:
-                                row_parameters = dict()
-                                for row_parameter in parameter.children:
-                                    row_parameters[row_parameter.name] = row_parameter
-
-                                for row in rows:
-                                    self.context.push_context(row_parameters, row)
-                                    for field in eval_fields:
-                                        self.evaluate_parameter_expr(field, row)
-                                    self.context.pop_context()
+            if parameter.needs_evaluation:
+                self.evaluate_parameter(parameter, data)
 
     def evaluate_parameter_expr(self, parameter, data, dest_data=None):
         if not parameter.expression:
@@ -874,20 +1016,23 @@ class Report:
             value = self.context.evaluate_expression(
                 parameter.expression, parameter.id, field='expression')
             valid_value = False
-            if parameter_type == ParameterType.string:
-                if isinstance(value, basestring):
+            if value is None and parameter.nullable:
+                # value is valid if expression evaluates to None and parameter is nullable
+                valid_value = True
+            elif parameter_type == ParameterType.string:
+                if isinstance(value, str):
                     valid_value = True
             elif parameter_type == ParameterType.number:
                 if isinstance(value, decimal.Decimal):
                     valid_value = True
-                elif isinstance(value, (int, long, float)):
+                elif isinstance(value, (int, float)):
                     value = decimal.Decimal(value)
                     valid_value = True
             elif parameter_type == ParameterType.boolean:
                 if isinstance(value, bool):
                     valid_value = True
             elif parameter_type == ParameterType.date:
-                if isinstance(value, basestring):
+                if isinstance(value, str):
                     try:
                         value = parse_datetime_string(value)
                     except (ValueError, TypeError):
@@ -910,3 +1055,49 @@ class Report:
                 dest_data[parameter.name] = value
             else:
                 data[parameter.name] = value
+
+    def get_page_count(self):
+        return self.page_count
+
+    def set_creation_date(self, creation_date):
+        self.creation_date = parse_datetime_string(creation_date)
+
+    @staticmethod
+    def get_test_data(parameter_list, include_image_data=True):
+        """
+        Extract test data from parameters.
+
+        Supports test data saved in ReportBro Designer version >= 3.0.
+
+        This is used for ReportBro tests where data is extracted from parameter test data
+        saved within the report template.
+
+        :param parameter_list: list of parameters (each entry is a dict containing parameter data)
+        :param include_image_data: if False then image test data will not be set (set to None value)
+        :return: dict which contains name of all parameters and their test values
+        """
+        rv = {}
+        for parameter_data in parameter_list:
+            parameter = Parameter(report=None, data=parameter_data, init_test_data=True)
+            if not parameter.show_only_name_type:
+                if parameter.type == ParameterType.array or parameter.type == ParameterType.simple_array or\
+                        parameter.type == ParameterType.map:
+                    rv[parameter.name] = parameter.get_test_data(include_image_data=include_image_data)
+                elif parameter.type == ParameterType.string:
+                    rv[parameter.name] = parameter.test_data
+                elif parameter.type == ParameterType.number or parameter.type == ParameterType.date:
+                    if parameter.test_data:
+                        rv[parameter.name] = parameter.test_data
+                    else:
+                        # set default value if test data is missing
+                        if parameter.type == ParameterType.number:
+                            rv[parameter.name] = '0'
+                        elif parameter.type == ParameterType.date:
+                            rv[parameter.name] = current_datetime_str
+                elif parameter.type == ParameterType.boolean:
+                    rv[parameter.name] = parameter.test_data_boolean
+                elif parameter.type == ParameterType.image:
+                    rv[parameter.name] = parameter.test_data_image if include_image_data else ''
+                elif parameter.type == ParameterType.rich_text:
+                    rv[parameter.name] = parameter.test_data_rich_text
+        return rv
