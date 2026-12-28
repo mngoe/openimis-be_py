@@ -72,11 +72,9 @@ RUN P=$(python -c "import importlib.util as u; print(u.find_spec('policy_notific
 RUN NO_DATABASE=True python manage.py compilemessages -x zh_Hans
 RUN NO_DATABASE=True python manage.py collectstatic --clear --noinput
 
-# Cache des polices fpdf (.pkl) généré AU BUILD : à l'exécution, le code est en lecture seule
-# et fpdf écrit ce cache à côté du .ttf au premier rendu PDF (OSError: Read-only file system).
-# Les .pkl présents dans le dépôt sont supprimés : ce sont des pickles, on ne charge que ceux produits ici.
+# Vérification des polices TTF avec FPDF2
 RUN rm -f /openimis-be/openIMIS/fonts/*.pkl \
- && python -c "import glob; from fpdf import FPDF; p=FPDF(); p.add_page(); fs=sorted(glob.glob('/openimis-be/openIMIS/fonts/*.[tT][tT][fF]')); [(p.add_font('f%d' % i, '', f, uni=True), p.set_font('f%d' % i, '', 10), p.cell(0, 5, 'AMG Comores éàç €', ln=1)) for i, f in enumerate(fs)]; p.output(dest='S'); n=len(glob.glob('/openimis-be/openIMIS/fonts/*.pkl')); print(len(fs), 'polices,', n, 'fichiers cache'); assert n >= 2 * len(fs)"
+ && python -c "import glob; from fpdf import FPDF; fs=sorted(glob.glob('/openimis-be/openIMIS/fonts/*.[tT][tT][fF]')); assert fs, 'Aucune police TTF trouvée'; p=FPDF(); p.add_page(); [(p.add_font('f%d' % i, fname=f), p.set_font('f%d' % i, size=10), p.cell(0, 5, 'AMG Comores éàç €', new_x='LMARGIN', new_y='NEXT')) for i, f in enumerate(fs)]; output=p.output(); assert output.startswith(b'%PDF'), 'PDF invalide'; print('OK:', len(fs), 'polices chargées et PDF généré')"
 
 # --- Contrôles : module report présent --------------------------------------
 RUN python -c "import importlib.util as u; assert u.find_spec('reportbro') is not None, 'reportbro manquant'"
