@@ -51,7 +51,7 @@ case "$1" in
   ;;
   "worker" )
     echo "Starting Celery (base ${DB_NAME})..."
-    exec celery -A openIMIS worker --loglevel="${CELERY_LOG_LEVEL:-INFO}"
+    exec celery -A openIMIS worker --loglevel="${CELERY_LOG_LEVEL:-INFO}" --concurrency=4
   ;;
   "manage" )
     exec ./manage.py "${@:2}"
