@@ -124,8 +124,8 @@ jobs:
           python modules-requirements.py openimis.json > modules-requirements.txt
           cat modules-requirements.txt
           # the editable module under test is not uninstalled (it is not installed yet)
-          grep -v '^-e ' modules-requirements.txt > modules-uninstall.txt || true
-          pip uninstall -r modules-uninstall.txt -y
+          grep -v '^-e ' modules-requirements.txt > modules-requirements.txt || true
+          pip uninstall -r modules-requirements.txt -y
           pip install --no-cache-dir -r modules-requirements.txt
           pip install pytest
 
